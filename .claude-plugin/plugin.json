@@ -1,1 +1,1 @@
-{ "name": "planner", "version": "0.1.0", "license": "MIT", "description": "Plan with one model, build with another: opusplan, fableplan, opushaiku, fablehaiku, fableopus" }
+{ "name": "planner", "version": "0.1.0", "license": "MIT", "description": "Plan with one model, build with another: opus-sonnet, fable-sonnet, opus-haiku, fable-haiku, fable-opus" }

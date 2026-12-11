@@ -11,16 +11,16 @@ const done = (e: { turnId: string; index: number }) => ({
 })
 
 const CASES = [
-  ['opusplan', 'plan', 'opus'],
-  ['opusplan', 'default', 'sonnet'],
-  ['fableplan', 'plan', 'claude-fable-5-2'],
-  ['fableplan', 'auto', 'sonnet'],
-  ['opushaiku', 'plan', 'claude-opus-5-5'],
-  ['opushaiku', 'auto', 'claude-haiku-5-5'],
-  ['fablehaiku', 'plan', 'claude-fable-5-2'],
-  ['fablehaiku', 'auto', 'claude-haiku-5-5'],
-  ['fableopus', 'plan', 'claude-fable-5-2'],
-  ['fableopus', 'auto', 'claude-opus-5-5'],
+  ['opus-sonnet', 'plan', 'opus'],
+  ['opus-sonnet', 'default', 'sonnet'],
+  ['fable-sonnet', 'plan', 'claude-fable-5-2'],
+  ['fable-sonnet', 'auto', 'sonnet'],
+  ['opus-haiku', 'plan', 'claude-opus-5-5'],
+  ['opus-haiku', 'auto', 'claude-haiku-5-5'],
+  ['fable-haiku', 'plan', 'claude-fable-5-2'],
+  ['fable-haiku', 'auto', 'claude-haiku-5-5'],
+  ['fable-opus', 'plan', 'claude-fable-5-2'],
+  ['fable-opus', 'auto', 'claude-opus-5-5'],
 ] as const
 
 for (const [combo, mode, want] of CASES) {
@@ -61,11 +61,23 @@ test('a value an older version stored is treated as off', async ($, on) => {
 
 test('status line names the model in use', async ($, on) => {
   const lines: (string | undefined)[] = []
-  on('store.get', () => ({ value: 'fablehaiku' }))
+  on('store.get', () => ({ value: 'fable-haiku' }))
   on('state.get', () => ({ value: { value: 'auto', version: 1 } }))
   on('command.register', () => ({ value: { command: 'x' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.status', (_, e) => (lines.push((e as { text?: string }).text), { value: undefined }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(lines.at(-1)).toBe('fablehaiku: haiku')
+  expect(lines.at(-1)).toBe('fable → [haiku]')
+})
+
+test('a pick stored under an old name keeps working', async ($, on) => {
+  let seen = ''
+  on('store.get', () => ({ value: 'fablehaiku' }))
+  on('state.get', () => ({ value: { value: 'plan', version: 1 } }))
+  on('turn.step', async function* (_, e) {
+    seen = e.model
+    return done(e)
+  })
+  for await (const _ of $.turn.step(STEP)) void _
+  expect(seen).toBe('claude-fable-5-2')
 })
