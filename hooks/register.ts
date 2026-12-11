@@ -1,57 +1,69 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 const MODE = { plugin: 'engine', key: 'mode' } as const
-// The planner model per command; execution is always Sonnet.
-const PLANNERS = { opusplan: 'opus', fableplan: 'claude-fable-5-2' } as const
+// One command per combination: the model in plan mode, the model otherwise.
+const COMBOS = {
+  opusplan: { plan: 'opus', run: 'sonnet' },
+  fableplan: { plan: 'claude-fable-5-2', run: 'sonnet' },
+  opushaiku: { plan: 'claude-opus-5-5', run: 'claude-haiku-5-5' },
+  fablehaiku: { plan: 'claude-fable-5-2', run: 'claude-haiku-5-5' },
+  fableopus: { plan: 'claude-fable-5-2', run: 'claude-opus-5-5' },
+} as const
+type Combo = keyof typeof COMBOS
 
-// Status line: which model the next request uses, e.g. "fableplan: fable".
-function show($: EngineInterface, planner: unknown, mode: unknown) {
-  const name = Object.entries(PLANNERS).find(([, m]) => m === planner)?.[0]
-  if (!name) return $.ui.status(undefined)
-  $.ui.status(`${name}: ${mode === 'plan' ? name.replace('plan', '') : 'sonnet'}`)
+// "claude-fable-5-2" -> "fable"; aliases such as "sonnet" stay as they are.
+const label = (model: string) => model.replace(/^claude-/, '').replace(/-\d.*$/, '')
+const isCombo = (name: unknown): name is Combo => typeof name === 'string' && name in COMBOS
+
+// Status line: which model the next request uses, e.g. "fablehaiku: haiku".
+function show($: EngineInterface, name: unknown, mode: unknown) {
+  if (!isCombo(name)) return $.ui.status(undefined)
+  const { plan, run } = COMBOS[name]
+  $.ui.status(`${name}: ${label(mode === 'plan' ? plan : run)}`)
 }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    for (const [name, model] of Object.entries(PLANNERS)) {
+    for (const [name, { plan, run }] of Object.entries(COMBOS)) {
       await $.command.register({
         name,
-        description: `Toggle ${name}: ${model} while planning, Sonnet otherwise`,
+        description: `Toggle ${name}: ${label(plan)} while planning, ${label(run)} otherwise`,
       })
     }
-    show($, await $.store.get('planner'), (await $.state.get(MODE)).value)
+    show($, await $.store.get('combo'), (await $.state.get(MODE)).value)
 
     return next(e)
   })
 
-  on('command.run', { command: ['opusplan', 'fableplan'] }, async ($, e) => {
-    const name = e.command as keyof typeof PLANNERS
-    const model = PLANNERS[name]
-    const isOn = (await $.store.get('planner')) !== model
-    if (isOn) await $.store.set('planner', model)
-    else await $.store.delete('planner')
-    show($, isOn ? model : undefined, (await $.state.get(MODE)).value)
+  on('command.run', { command: ['opusplan', 'fableplan', 'opushaiku', 'fablehaiku', 'fableopus'] }, async ($, e) => {
+    const name = e.command as Combo
+    const { plan, run } = COMBOS[name]
+    const isOn = (await $.store.get('combo')) !== name
+    if (isOn) await $.store.set('combo', name)
+    else await $.store.delete('combo')
+    show($, isOn ? name : undefined, (await $.state.get(MODE)).value)
 
     return {
       text: isOn
-        ? `${name} on: ${model} in plan mode, Sonnet otherwise.`
+        ? `${name} on: ${label(plan)} in plan mode, ${label(run)} otherwise.`
         : `${name} off: the model picker decides again.`,
     }
   })
 
   // Plan mode toggled: move the status line along without waiting for a message.
   on('state.set', { plugin: 'engine', key: 'mode' }, async ($, e, next) => {
-    show($, await $.store.get('planner'), e.value)
+    show($, await $.store.get('combo'), e.value)
 
     return next(e)
   })
 
   // Main loop only: subagents keep the model they were given.
   on('turn.step', async function* ($, e, next) {
-    const planner = await $.store.get('planner')
-    if (e.agentId !== undefined || typeof planner !== 'string') return yield* next(e)
+    const name = await $.store.get('combo')
+    if (e.agentId !== undefined || !isCombo(name)) return yield* next(e)
     const { value: mode } = await $.state.get(MODE)
+    const { plan, run } = COMBOS[name]
 
-    return yield* next({ ...e, model: mode === 'plan' ? planner : 'sonnet' })
+    return yield* next({ ...e, model: mode === 'plan' ? plan : run })
   })
 }
